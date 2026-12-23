@@ -637,3 +637,32 @@ ZoneEvents.definitions(event => {
 - 脚本附加的区域在 `ZoneEvents.structureGenerated` 中的来源类型为 `template`，`zone.getSourceId()` 是模板 ID。局部框按维度、定义 ID、模板 ID、变换后的原点和方向去重，原地同方向重复放置不会重置已创建的区域。
 
 可在空旷且已加载的位置执行 `/place template minecraft:igloo/top 48 100 48 clockwise_90 front_back`。上述内室应覆盖 `(43, 101, 45)` 到 `(46, 103, 47)`。
+
+## 0.10.0 模板查询、区域复制和交互事件
+
+下列 API 用于 `kubejs/server_scripts`。
+
+| 调用 | 说明 |
+| --- | --- |
+| `Zones.byTemplate(level, 'minecraft:igloo/top')` | 同一模板的脚本区域和内嵌区域，类型分别为 `template` 和 `embedded` |
+| `Zones.byTemplateFile(level, 'data/minecraft/structure/igloo/top.nbt')` | 路径格式与 `templateFile` 一致 |
+| `zone.getEntities()`、`zone.getEntityCount()` | 按脚下方块和实际形状查询已加载非玩家实体，无需注册实体进出事件 |
+| `zone.copyBy(dx, dy, dz)` | 平移复制单个区域，返回新实例 |
+| `Zones.copy(level, zones, dx, dy, dz)` | 批量复制同一维度的区域，按输入顺序去重并返回副本列表 |
+
+复制只影响区域，不复制方块。保留定义 ID、名称、优先级、标签、形状、部件、通用规则、自定义 NBT、组内父子关系、自身启用状态、剩余寿命、持久化和导出开关。未选中的父级会断开。每份副本分配新 UUID，来源为 `manual`，触发 `created`，原因是 `copy`。不带走玩家记录、个人信任、跟随或定时任务。避免在无筛选的 `created` 回调中再次复制副本。
+
+```js
+ZoneEvents.blockBreak('#dungeon', event => {
+    if (!event.player.getTags().contains('builder')) event.cancel()
+})
+
+ZoneEvents.zoneCollisionStart('igloo_room', event => {
+    if (event.otherZone.hasTag('danger')) event.zone.increment('alerts', 1)
+})
+```
+
+- `blockBreak`、`blockPlace`、`blockInteract`、`entityInteract` 按目标位置 `event.pos` 判定。静态规则先检查，通过后按优先级向生效且未豁免的区域派发，调用 `event.cancel()` 阻止操作。
+- 方块事件提供 `event.blockState`。破坏、右键方块和右键实体提供 `event.hand`、`event.item`，空手也会触发。实体交互另有 `event.target`，精确和普通交互可能先后触发。多方块放置逐格触发，取消一格会撤销整次放置。
+- `zoneCollisionStart`、`zoneCollisionEnd` 在维度刻末比较两个生效区域是否共用方块，原因分别是 `overlap`、`separated`。首次采样含已有相交。停用或删除也可触发分离。每对从双方各发一次，`event.zone` 是当前一侧，`event.otherZone` 是对方。只需一侧时按定义 ID 筛选。回调中的移动在下一刻结算。
+- 无碰撞监听时不维护相交关系。大量重叠区域会产生大量配对，实体查询也应避免逐刻遍历大范围。

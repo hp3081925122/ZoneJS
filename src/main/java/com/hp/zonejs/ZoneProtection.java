@@ -5,6 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -25,6 +26,14 @@ public final class ZoneProtection {
         return store.denied(key, pos.getX(), pos.getY(), pos.getZ(), player, null);
     }
 
+    private static boolean canceled(ZoneStore store, ServerPlayer player, ZoneSignal signal, String reason, ZoneEvent.Action action) {
+        var pos = action.pos();
+        for (var zone : store.index.orderedAt(pos.getX(), pos.getY(), pos.getZ())) {
+            if (zone.isActive() && !zone.exempt(player) && signal.canceled(new ZoneEvent(player, zone, reason, action))) return true;
+        }
+        return false;
+    }
+
     private static boolean item(ServerPlayer player, ItemStack stack) {
         var store = ZoneRuntime.rules(player.serverLevel());
         if (stack.isEmpty() || !store.uses("itemUse")) return false;
@@ -34,8 +43,11 @@ public final class ZoneProtection {
 
     @SubscribeEvent
     public static void breaking(BlockEvent.BreakEvent event) {
-        if (event.getPlayer() instanceof ServerPlayer player
-                && blocked(ZoneRuntime.rules(player.serverLevel()), "blockBreak", event.getPos(), player)) {
+        if (!(event.getPlayer() instanceof ServerPlayer player)) return;
+        var store = ZoneRuntime.rules(player.serverLevel());
+        if (blocked(store, "blockBreak", event.getPos(), player)
+                || ZoneSignal.BLOCK_BREAK.listening() && canceled(store, player, ZoneSignal.BLOCK_BREAK, "blockBreak",
+                new ZoneEvent.Action(event.getPos(), event.getState(), InteractionHand.MAIN_HAND, player.getMainHandItem(), null))) {
             event.setCanceled(true);
         }
     }
@@ -44,8 +56,9 @@ public final class ZoneProtection {
     public static void placing(BlockEvent.EntityPlaceEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
         var store = ZoneRuntime.rules(level);
-        if (!store.uses("blockPlace")) return;
         var actor = event.getEntity() instanceof ServerPlayer player ? player : null;
+        boolean listen = actor != null && ZoneSignal.BLOCK_PLACE.listening();
+        if (!listen && !store.uses("blockPlace")) return;
         if (event instanceof BlockEvent.EntityMultiPlaceEvent multi) {
             for (var snapshot : multi.getReplacedBlockSnapshots()) {
                 if (blocked(store, "blockPlace", snapshot.getPos(), actor)) {
@@ -53,15 +66,31 @@ public final class ZoneProtection {
                     return;
                 }
             }
-        } else if (blocked(store, "blockPlace", event.getPos(), actor)) event.setCanceled(true);
+        } else if (blocked(store, "blockPlace", event.getPos(), actor)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (!listen) return;
+        // 所有方块先通过静态规则。多方块放置任意一处取消即撤销整次操作。
+        var snapshots = event instanceof BlockEvent.EntityMultiPlaceEvent multi
+                ? multi.getReplacedBlockSnapshots() : java.util.List.of(event.getBlockSnapshot());
+        for (var snapshot : snapshots) {
+            if (canceled(store, actor, ZoneSignal.BLOCK_PLACE, "blockPlace",
+                    new ZoneEvent.Action(snapshot.getPos(), snapshot.getCurrentState(), null, null, null))) {
+                event.setCanceled(true);
+                return;
+            }
+        }
     }
 
     @SubscribeEvent
     public static void blockClick(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         // 方块本身也可以消费手持物品，旁观者打开容器时不会检查单独的使用标志。
-        if (blocked(ZoneRuntime.rules(player.serverLevel()), "blockInteract", event.getPos(), player)
-                || item(player, event.getItemStack())) {
+        var store = ZoneRuntime.rules(player.serverLevel());
+        if (blocked(store, "blockInteract", event.getPos(), player) || item(player, event.getItemStack())
+                || ZoneSignal.BLOCK_INTERACT.listening() && canceled(store, player, ZoneSignal.BLOCK_INTERACT, "blockInteract",
+                new ZoneEvent.Action(event.getPos(), player.serverLevel().getBlockState(event.getPos()), event.getHand(), event.getItemStack(), null))) {
             event.setCancellationResult(InteractionResult.FAIL);
             event.setCanceled(true);
         }
@@ -81,9 +110,12 @@ public final class ZoneProtection {
     }
 
     private static boolean interaction(PlayerInteractEvent event, Entity target) {
-        return event.getEntity() instanceof ServerPlayer player &&
-                (blocked(ZoneRuntime.rules(player.serverLevel()), "entityInteract", target.blockPosition(), player)
-                        || item(player, event.getItemStack()));
+        if (!(event.getEntity() instanceof ServerPlayer player)) return false;
+        var store = ZoneRuntime.rules(player.serverLevel());
+        return blocked(store, "entityInteract", target.blockPosition(), player) || item(player, event.getItemStack())
+                || ZoneSignal.ENTITY_INTERACT.listening() && canceled(store, player, ZoneSignal.ENTITY_INTERACT,
+                event instanceof PlayerInteractEvent.EntityInteractSpecific ? "entityInteractSpecific" : "entityInteract",
+                new ZoneEvent.Action(target.blockPosition(), null, event.getHand(), event.getItemStack(), target));
     }
 
     @SubscribeEvent

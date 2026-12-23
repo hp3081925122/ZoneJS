@@ -32,6 +32,23 @@ public final class ZoneRuntime {
     private final ServerLevel level;
     List<Zone> restored = List.of();
     private boolean trackEntities;
+    private ZoneCollisions collisions;
+
+    void collisionChanged(Zone zone) {
+        if (collisions != null) collisions.mark(zone);
+    }
+
+    private void sampleCollisions() {
+        if (!COLLISION_START.listening() && !COLLISION_END.listening()) {
+            collisions = null;
+            return;
+        }
+        if (collisions == null) {
+            collisions = new ZoneCollisions();
+            store.zones.values().forEach(collisions::mark);
+        }
+        collisions.sample(store);
+    }
 
     ZoneRuntime(ZoneStore store, ServerLevel level) {
         this.store = store;
@@ -137,10 +154,16 @@ public final class ZoneRuntime {
     public static void endTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         var runtime = LEVELS.get(level);
-        if (runtime == null || runtime.store.zones.isEmpty()) return;
+        if (runtime == null) return;
+        if (runtime.store.zones.isEmpty()) {
+            // 最后两个区域一同删除时仍需结算分离事件。
+            if (runtime.collisions != null) runtime.sampleCollisions();
+            return;
+        }
         runtime.store.schedule.tick(level.getGameTime());
         // 玩家传送时可能修改维度玩家列表，遍历快照也能覆盖骑乘玩家。
         for (var player : List.copyOf(level.players())) runtime.samplePlayer(player, "position");
+        runtime.sampleCollisions();
     }
 
     @SubscribeEvent

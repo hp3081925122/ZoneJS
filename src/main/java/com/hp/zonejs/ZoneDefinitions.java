@@ -75,6 +75,10 @@ public final class ZoneDefinitions implements KubeEvent {
 
         // 只在启动阶段将相对文件路径转为原版模板编号，不扫描目录或读写模板文件。
         public Builder templateFile(String file) {
+            return template(templateKey(file));
+        }
+
+        static String templateKey(String file) {
             String path = file.replace('\\', '/');
             if (!path.endsWith(".nbt")) throw new IllegalArgumentException("Expected a .nbt file: " + file);
             String key = path.substring(0, path.length() - 4);
@@ -92,7 +96,7 @@ public final class ZoneDefinitions implements KubeEvent {
                     throw new IllegalArgumentException("Invalid structure template path: " + file);
                 }
             }
-            return template(key);
+            return ResourceLocation.parse(key).toString();
         }
 
         public Builder localBox(int x, int y, int z, int x2, int y2, int z2) {

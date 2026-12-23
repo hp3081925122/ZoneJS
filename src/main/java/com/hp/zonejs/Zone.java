@@ -4,6 +4,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 
 import java.util.Comparator;
 import java.util.ArrayList;
@@ -173,6 +175,21 @@ public final class Zone extends ZonePolicy<Zone> {
         return store.runtime == null ? List.of() : store.runtime.players.inside(this);
     }
 
+    // 即使没有进出监听器也能查询。空间索引只给候选实体，最终按脚下方块判定形状。
+    public List<Entity> getEntities() {
+        check();
+        var area = new AABB(bounds.minX(), bounds.minY(), bounds.minZ(),
+                bounds.maxX() + 1D, bounds.maxY() + 1D, bounds.maxZ() + 1D);
+        return List.copyOf(store.level.getEntities((Entity) null, area,
+                entity -> !(entity instanceof Player) && !entity.isRemoved() && contains(entity)));
+    }
+    public int getEntityCount() { return getEntities().size(); }
+
+    public Zone copyBy(int dx, int dy, int dz) {
+        check();
+        return store.copy(List.of(this), dx, dy, dz, store.level.getGameTime()).getFirst();
+    }
+
     boolean discover(String uuid, long now) {
         if (discoveries.contains(uuid)) return false;
         discoveries.putLong(uuid, now);
@@ -263,6 +280,7 @@ public final class Zone extends ZonePolicy<Zone> {
         store.invalidateRules();
         store.revision++;
         if (store.runtime == null) return;
+        changes.forEach(store.runtime::collisionChanged);
         for (var zone : changes) {
             if (zone.removed || zone.effective != activating) continue;
             String cause = zone == this ? reason : "parent";
@@ -305,6 +323,14 @@ public final class Zone extends ZonePolicy<Zone> {
         link(newParent);
         effective = enabledHere();
         store.invalidateRules();
+    }
+    void restoreCopy(ZoneTemplate.Entry entry, Zone source) {
+        restoreTemplate(entry, null);
+        pieces = entry.pieces();
+        persistent = source.persistent;
+        templateExport = source.templateExport;
+        long remaining = source.getRemainingTicks();
+        if (remaining >= 0) expireAfter(Math.max(1, remaining));
     }
     void configure(ZoneDefinitions.Rule rule) {
         policy.merge(rule.policy());
@@ -410,6 +436,7 @@ public final class Zone extends ZonePolicy<Zone> {
         bounds = next;
         pieces = parts;
         if (reindex) index.add(this);
+        if (store.runtime != null) store.runtime.collisionChanged(this);
         changed("bounds");
     }
 

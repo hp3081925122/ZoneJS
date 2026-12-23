@@ -155,12 +155,39 @@ final class ZoneStore extends SavedData {
         var zone = new Zone(this, id, box, time);
         zones.put(zone.getUuid(), zone);
         index.add(zone);
+        if (runtime != null) runtime.collisionChanged(zone);
         revision++;
         setDirty();
         return zone;
     }
 
     Zone byOrigin(Zone.Origin origin) { return origins.get(origin); }
+
+    List<Zone> copy(List<Zone> sources, int dx, int dy, int dz, long time) {
+        check();
+        // 先校验整批并转换所有坐标。重复引用合并，保留第一次出现的顺序。
+        var prepared = new LinkedHashMap<Zone, ZoneTemplate.Entry>();
+        var offset = new ZoneTemplate.Transform(dx, dy, dz, 1, 0, 0, 1);
+        for (var source : sources) {
+            if (source == null || zones.get(source.getUuid()) != source) {
+                throw new IllegalArgumentException("Copy requires live zones in the specified level");
+            }
+            prepared.computeIfAbsent(source, zone -> zone.snapshot(-1).transform(offset));
+        }
+        var copies = new LinkedHashMap<Zone, Zone>();
+        prepared.forEach((source, entry) -> {
+            var copy = allocate(entry.id(), entry.bounds(), time);
+            copy.restoreCopy(entry, source);
+            copies.put(source, copy);
+        });
+        copies.forEach((source, copy) -> copy.link(copies.get(source.getParent())));
+        var result = List.copyOf(copies.values());
+        for (var copy : result) if (copy.getParent() == null) copy.restoreTree();
+        if (runtime != null) for (var copy : result) {
+            if (!copy.isRemoved()) runtime.signal(ZoneSignal.CREATED, copy, "copy");
+        }
+        return result;
+    }
 
     Zone generate(Zone.Origin origin, Bounds bounds, List<Bounds> parts, long time) {
         check();
@@ -176,6 +203,7 @@ final class ZoneStore extends SavedData {
         revision++;
         if (zone.origin() != null) origins.remove(zone.origin());
         index.remove(zone);
+        if (runtime != null) runtime.collisionChanged(zone);
         zones.remove(zone.getUuid());
         followers.remove(zone);
         schedule.clear(zone);

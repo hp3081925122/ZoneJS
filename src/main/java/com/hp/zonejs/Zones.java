@@ -3,6 +3,7 @@ package com.hp.zonejs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.Collection;
 import java.util.List;
@@ -88,6 +89,18 @@ public final class Zones {
     public List<Zone> byStructure(ServerLevel level, String id) {
         return select(ZoneStore.of(level).zones.values(), zone -> zone.getSourceType().equals("structure")
                 && zone.getSourceId().equals(id));
+    }
+    public List<Zone> byTemplate(ServerLevel level, String id) {
+        String key = ResourceLocation.parse(id).toString();
+        return select(ZoneStore.of(level).zones.values(), zone -> key.equals(zone.getSourceId())
+                && ("template".equals(zone.getSourceType()) || "embedded".equals(zone.getSourceType())));
+    }
+    public List<Zone> byTemplateFile(ServerLevel level, String file) {
+        return byTemplate(level, ZoneDefinitions.Builder.templateKey(file));
+    }
+
+    public List<Zone> copy(ServerLevel level, List<Zone> sources, int dx, int dy, int dz) {
+        return ZoneStore.of(level).copy(sources, dx, dy, dz, level.getGameTime());
     }
     public List<Zone> byTag(ServerLevel level, String tag) {
         return select(ZoneStore.of(level).zones.values(), zone -> zone.hasTag(tag));

@@ -10,6 +10,8 @@ import net.minecraft.world.entity.Entity;
 
 enum ZoneSignal {
     TIMER("timer"), EXPIRED("expired"),
+    BLOCK_BREAK("blockBreak"), BLOCK_PLACE("blockPlace"), BLOCK_INTERACT("blockInteract"), ENTITY_INTERACT("entityInteract"),
+    COLLISION_START("zoneCollisionStart"), COLLISION_END("zoneCollisionEnd"),
     BEFORE_ENTER("beforePlayerEnter"), BEFORE_LEAVE("beforePlayerLeave"),
     CREATED("created"), LOADED("loaded"), UNLOADED("unloaded"), REMOVED("removed"),
     ACTIVATED("activated"), DEACTIVATED("deactivated"), CHANGED("changed"),
@@ -24,7 +26,7 @@ enum ZoneSignal {
 
     ZoneSignal(String name) {
         handler = ZonePlugin.GROUP.server(name, () -> ZoneEvent.class).supportsTarget(EventTargetType.STRING);
-        if (name.startsWith("before")) handler.hasResult();
+        if (name.startsWith("before") || name.startsWith("block") || name.equals("entityInteract")) handler.hasResult();
     }
 
     boolean listening() { return handler.hasListeners(); }

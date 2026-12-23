@@ -145,6 +145,12 @@ final class ZoneIndex {
     }
 
     Set<Zone> intersecting(Bounds query) {
+        var hits = candidates(query);
+        hits.removeIf(zone -> !zone.overlaps(query));
+        return hits;
+    }
+
+    Set<Zone> candidates(Bounds query) {
         var hits = new HashSet<Zone>();
         grids.forEach((shift, grid) -> {
             long width = (query.maxX() >> shift) - (query.minX() >> shift) + 1L;
@@ -159,7 +165,6 @@ final class ZoneIndex {
                 });
             }
         });
-        hits.removeIf(zone -> !zone.overlaps(query));
         return hits;
     }
 }
