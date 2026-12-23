@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.hp.zonejs.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "zonejs.refmap.json",
+  "mixins": [
+    "EntityTickMixin",
+    "StructureStartMixin",
+    "TemplateManagerMixin",
+    "TemplateMixin",
+    "JigsawMixin",
+    "PlaceCommandMixin",
+    "PlayerMoveMixin",
+    "PlayerTeleportMixin",
+    "EnderPearlMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
